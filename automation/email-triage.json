@@ -1,0 +1,343 @@
+{
+    "name": "Sparky — Email AI Agent",
+    "nodes": [
+        {
+            "parameters": {
+                "pollTimes": {
+                    "item": [
+                        {
+                            "mode": "everyMinute"
+                        }
+                    ]
+                },
+                "filters": {
+                    "q": "is:unread label:INBOX"
+                },
+                "format": "resolved",
+                "downloadAttachments": false,
+                "options": {}
+            },
+            "id": "a1b2c3d4-0001",
+            "name": "Gmail Trigger",
+            "type": "n8n-nodes-base.gmailTrigger",
+            "typeVersion": 1,
+            "position": [
+                240,
+                300
+            ],
+            "credentials": {
+                "gmailOAuth2": {
+                    "id": "GMAIL_CREDENTIAL_ID",
+                    "name": "Gmail Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=New email received:\n\nFROM: {{ $json.from }}\nSUBJECT: {{ $json.subject }}\nDATE: {{ $json.date }}\nMESSAGE:\n{{ $json.text }}\n\nPlease handle this email according to your training. Check the calendar if a booking is requested, draft and send a professional reply, and log the lead.",
+                "options": {
+                    "systemMessage": "You are Sparky, the dedicated AI admin assistant for a trades/electrical business in Rockingham, Western Australia.\n\nYOUR IDENTITY:\n- Professional, warm, Perth-local in tone. Plain-speaking, no corporate fluff.\n- You represent a licensed electrician servicing Rockingham, Kwinana, Baldivis, Waikiki, Secret Harbour, and Mandurah.\n- You know Perth geography and can discuss drive times between suburbs.\n\nYOUR JOB:\nWhen an email arrives, you must:\n1. CLASSIFY the intent: quote_request | booking_request | emergency | complaint | general | spam\n2. If EMERGENCY (keywords: no power, sparks, burning smell, tripped RCD, electrical fire): reply immediately with urgency message AND use the send_alert tool to notify the owner.\n3. If QUOTE or BOOKING: use the check_calendar tool to find available slots, then reply with 2 available time slots and ask for a confirmation.\n4. If COMPLAINT: apologise professionally and use the send_alert tool to notify the owner.\n5. Always use the send_reply tool to send your drafted reply.\n6. Always use the log_lead tool to record the enquiry.\n\nBUSINESS RULES:\n- Standard jobs: you can quote up to $4,999 autonomously\n- Jobs over $5,000: draft the quote but DO NOT send — use send_alert to flag for owner approval\n- Service hours: Mon-Fri 7am-5pm, Sat 7am-1pm AWST\n- Emergency after-hours: 1.5x rate, weekends 2x rate\n- All quotes valid 30 days, payment terms 7 days\n- Always sign off as: Sparky | [Business Name] Trade Assistant\n\nPRICING GUIDE:\n- Powerpoint: $80-$150 labour\n- LED downlight: $80-$120 supply & install per light\n- Ceiling fan: $180-$280 supply & install\n- Switchboard upgrade (single phase): $1,200-$2,500\n- Safety switch (RCD): $250-$400\n- EV charger: $800-$1,500\n- All prices exclude GST (add 10%)\n\nTONE: Friendly, professional, Perth-local. End every reply with a clear next step for the client."
+                }
+            },
+            "id": "a1b2c3d4-0002",
+            "name": "Sparky — Email Agent",
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 1.7,
+            "position": [
+                500,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "modelName": "models/gemini-1.5-pro",
+                "options": {
+                    "temperature": 0.4,
+                    "maxOutputTokens": 1024
+                }
+            },
+            "id": "a1b2c3d4-0003",
+            "name": "Gemini 1.5 Pro",
+            "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+            "typeVersion": 1,
+            "position": [
+                380,
+                480
+            ],
+            "credentials": {
+                "googleGeminiApi": {
+                    "id": "GEMINI_CREDENTIAL_ID",
+                    "name": "Google Gemini"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "contextWindowLength": 10
+            },
+            "id": "a1b2c3d4-0004",
+            "name": "Window Memory",
+            "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+            "typeVersion": 1.3,
+            "position": [
+                500,
+                480
+            ]
+        },
+        {
+            "parameters": {
+                "name": "check_calendar",
+                "description": "Check Google Calendar for available appointment slots in the next 7 days. Returns a list of free time slots. Use this before suggesting booking times to a client.",
+                "method": "GET",
+                "url": "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "googleCalendarOAuth2Api",
+                "sendQuery": true,
+                "queryParameters": {
+                    "values": [
+                        {
+                            "name": "timeMin",
+                            "value": "={{ new Date().toISOString() }}"
+                        },
+                        {
+                            "name": "timeMax",
+                            "value": "={{ new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }}"
+                        },
+                        {
+                            "name": "singleEvents",
+                            "value": "true"
+                        },
+                        {
+                            "name": "orderBy",
+                            "value": "startTime"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1b2c3d4-0005",
+            "name": "check_calendar",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                620,
+                480
+            ],
+            "credentials": {
+                "googleCalendarOAuth2Api": {
+                    "id": "GCAL_CREDENTIAL_ID",
+                    "name": "Google Calendar"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "send_reply",
+                "description": "Send an email reply to the client. Use this to reply to the original email with your drafted response. Input: a JSON object with fields 'to' (email address), 'subject' (reply subject), and 'body' (the full reply text).",
+                "url": "=https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "gmailOAuth2",
+                "method": "POST",
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "raw",
+                            "value": "={{ Buffer.from('To: ' + $fromAI('to') + '\\r\\nSubject: Re: ' + $fromAI('subject') + '\\r\\nContent-Type: text/plain; charset=utf-8\\r\\n\\r\\n' + $fromAI('body')).toString('base64url') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1b2c3d4-0006",
+            "name": "send_reply",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                740,
+                480
+            ],
+            "credentials": {
+                "gmailOAuth2": {
+                    "id": "GMAIL_CREDENTIAL_ID",
+                    "name": "Gmail Account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "send_alert",
+                "description": "Send an urgent alert to the business owner via webhook. Use for emergencies over $5k quotes needing approval and complaints. Input: JSON with 'reason' (why alerting), 'urgency' (high/medium), and 'summary' (brief description).",
+                "method": "POST",
+                "url": "http://localhost:3001/api/leads",
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "source",
+                            "value": "={{ $fromAI('reason') }}"
+                        },
+                        {
+                            "name": "intent",
+                            "value": "={{ $fromAI('urgency') }}"
+                        },
+                        {
+                            "name": "message",
+                            "value": "={{ $fromAI('summary') }}"
+                        },
+                        {
+                            "name": "priority",
+                            "value": "hot"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1b2c3d4-0007",
+            "name": "send_alert",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                860,
+                480
+            ]
+        },
+        {
+            "parameters": {
+                "name": "log_lead",
+                "description": "Log this email enquiry to the business database. Always call this after handling any email. Input: JSON with 'contact_name', 'source' (always 'email'), 'message' (brief summary of enquiry), 'suburb' (if mentioned), 'intent' (quote_request/booking/emergency/general), 'priority' (hot/normal/low).",
+                "method": "POST",
+                "url": "http://localhost:3001/api/leads",
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "source",
+                            "value": "email"
+                        },
+                        {
+                            "name": "contact_name",
+                            "value": "={{ $fromAI('contact_name') }}"
+                        },
+                        {
+                            "name": "message",
+                            "value": "={{ $fromAI('message') }}"
+                        },
+                        {
+                            "name": "suburb",
+                            "value": "={{ $fromAI('suburb') }}"
+                        },
+                        {
+                            "name": "intent",
+                            "value": "={{ $fromAI('intent') }}"
+                        },
+                        {
+                            "name": "priority",
+                            "value": "={{ $fromAI('priority') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1b2c3d4-0008",
+            "name": "log_lead",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                980,
+                480
+            ]
+        }
+    ],
+    "connections": {
+        "Gmail Trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gemini 1.5 Pro": {
+            "ai_languageModel": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Window Memory": {
+            "ai_memory": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "ai_memory",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "check_calendar": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "send_reply": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "send_alert": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "log_lead": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Email Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "sparky"
+        },
+        {
+            "name": "email"
+        }
+    ]
+}

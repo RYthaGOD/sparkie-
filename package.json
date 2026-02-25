@@ -1,0 +1,20 @@
+{
+    "name": "trade-ops-agent",
+    "version": "1.0.0",
+    "description": "Autonomous AI Admin & Marketing Agent for Rockingham Trades Business",
+    "scripts": {
+        "dev:dashboard": "cd dashboard && npm run dev",
+        "dev:api": "cd api && node index.js",
+        "n8n": "n8n start",
+        "setup": "node scripts/setup.js"
+    },
+    "keywords": [
+        "ai-agent",
+        "trades",
+        "automation",
+        "n8n",
+        "rockingham"
+    ],
+    "author": "Trade-Ops AI",
+    "license": "MIT"
+}

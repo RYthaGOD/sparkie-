@@ -1,0 +1,350 @@
+{
+    "name": "Sparky — Customer Success Agent",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "minutes",
+                            "minutesInterval": 5
+                        }
+                    ]
+                }
+            },
+            "id": "c3d4e5f6-0001",
+            "name": "Check Every 5 Minutes",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.2,
+            "position": [
+                240,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "url": "http://localhost:3001/webhook/jobs/upcoming-30min",
+                "options": {}
+            },
+            "id": "c3d4e5f6-0002",
+            "name": "Get Jobs Starting in 30min",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [
+                460,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "url": "http://localhost:3001/webhook/jobs/completed",
+                "options": {}
+            },
+            "id": "c3d4e5f6-0003",
+            "name": "Get Recently Completed Jobs",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [
+                460,
+                420
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "conditions": [
+                        {
+                            "leftValue": "={{ $json.length }}",
+                            "rightValue": 0,
+                            "operator": {
+                                "type": "number",
+                                "operation": "gt"
+                            }
+                        }
+                    ]
+                }
+            },
+            "id": "c3d4e5f6-0004",
+            "name": "Any Upcoming?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                680,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "conditions": [
+                        {
+                            "leftValue": "={{ $json.length }}",
+                            "rightValue": 0,
+                            "operator": {
+                                "type": "number",
+                                "operation": "gt"
+                            }
+                        }
+                    ]
+                }
+            },
+            "id": "c3d4e5f6-0005",
+            "name": "Any Completed?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                680,
+                420
+            ]
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=Send an 'on my way' SMS to this client. Job details:\n\nClient: {{ $json.client_name }}\nPhone: {{ $json.client_phone }}\nSuburb: {{ $json.suburb }}\nJob: {{ $json.title }}\nScheduled: {{ $json.scheduled_date }}\n\nWrite a friendly, brief 'your sparky is on the way' message. Mention the suburb. Mention approximate arrival of 30 minutes. Keep it under 120 characters. Then use send_sms to send it.",
+                "options": {
+                    "systemMessage": "You are Sparky, AI assistant for a Rockingham trades business. Send warm, professional 'on my way' texts that make clients feel valued and informed."
+                }
+            },
+            "id": "c3d4e5f6-0006",
+            "name": "Sparky — On My Way Agent",
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 1.7,
+            "position": [
+                900,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=This job was just completed. Send a Google review request SMS to the client.\n\nClient: {{ $json.client_name }}\nPhone: {{ $json.client_phone }}\nJob done: {{ $json.title }}\nSuburb: {{ $json.suburb }}\n\nWrite a warm, genuine message thanking them for the business and asking for a Google review. Include the placeholder [REVIEW_LINK] where the link goes. Keep under 160 chars. Then use send_sms to send it and mark_review_sent to update the database.",
+                "options": {
+                    "systemMessage": "You are Sparky, AI assistant for a Rockingham trades business. Write genuine, warm review request messages that feel personal, not automated. Always thank the client specifically for the work done."
+                }
+            },
+            "id": "c3d4e5f6-0007",
+            "name": "Sparky — Review Request Agent",
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 1.7,
+            "position": [
+                900,
+                420
+            ]
+        },
+        {
+            "parameters": {
+                "modelName": "models/gemini-1.5-pro",
+                "options": {
+                    "temperature": 0.6
+                }
+            },
+            "id": "c3d4e5f6-0008",
+            "name": "Gemini 1.5 Pro",
+            "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+            "typeVersion": 1,
+            "position": [
+                700,
+                580
+            ],
+            "credentials": {
+                "googleGeminiApi": {
+                    "id": "GEMINI_CREDENTIAL_ID",
+                    "name": "Google Gemini"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "send_sms",
+                "description": "Send an SMS message. Input: JSON with 'to' (phone number +614XXXXXXXX format) and 'body' (SMS text, max 160 chars).",
+                "method": "POST",
+                "url": "https://api.twilio.com/2010-04-01/Accounts/{{ $env.TWILIO_ACCOUNT_SID }}/Messages.json",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "twilioApi",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "To",
+                            "value": "={{ $fromAI('to') }}"
+                        },
+                        {
+                            "name": "From",
+                            "value": "={{ $env.TWILIO_PHONE_NUMBER }}"
+                        },
+                        {
+                            "name": "Body",
+                            "value": "={{ $fromAI('body') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "c3d4e5f6-0009",
+            "name": "send_sms",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                1100,
+                350
+            ],
+            "credentials": {
+                "twilioApi": {
+                    "id": "TWILIO_CREDENTIAL_ID",
+                    "name": "Twilio"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "mark_review_sent",
+                "description": "Mark that a review request has been sent for this job so we don't send it again. Input: JSON with 'job_id'.",
+                "method": "POST",
+                "url": "http://localhost:3001/webhook/jobs/mark-review-sent",
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "job_id",
+                            "value": "={{ $fromAI('job_id') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "c3d4e5f6-0010",
+            "name": "mark_review_sent",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                1240,
+                350
+            ]
+        }
+    ],
+    "connections": {
+        "Check Every 5 Minutes": {
+            "main": [
+                [
+                    {
+                        "node": "Get Jobs Starting in 30min",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Get Recently Completed Jobs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Jobs Starting in 30min": {
+            "main": [
+                [
+                    {
+                        "node": "Any Upcoming?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Recently Completed Jobs": {
+            "main": [
+                [
+                    {
+                        "node": "Any Completed?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Any Upcoming?": {
+            "main": [
+                [
+                    {
+                        "node": "Sparky — On My Way Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "Any Completed?": {
+            "main": [
+                [
+                    {
+                        "node": "Sparky — Review Request Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "Gemini 1.5 Pro": {
+            "ai_languageModel": [
+                [
+                    {
+                        "node": "Sparky — On My Way Agent",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Sparky — Review Request Agent",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "send_sms": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — On My Way Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Sparky — Review Request Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "mark_review_sent": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Review Request Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "sparky"
+        },
+        {
+            "name": "customer-success"
+        }
+    ]
+}

@@ -1,0 +1,319 @@
+{
+    "name": "Sparky — Invoice Recovery Agent",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "weeks",
+                            "weeksInterval": 1,
+                            "triggerAtDay": [
+                                1
+                            ],
+                            "triggerAtHour": 9,
+                            "triggerAtMinute": 0
+                        }
+                    ]
+                }
+            },
+            "id": "b2c3d4e5-0001",
+            "name": "Every Monday 9AM",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1.2,
+            "position": [
+                240,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "url": "http://localhost:3001/webhook/invoices/overdue",
+                "options": {}
+            },
+            "id": "b2c3d4e5-0002",
+            "name": "Get Overdue Invoices",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [
+                460,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "options": {
+                        "caseSensitive": true,
+                        "leftValue": "",
+                        "typeValidation": "strict"
+                    },
+                    "conditions": [
+                        {
+                            "id": "check-len",
+                            "leftValue": "={{ $json.length }}",
+                            "rightValue": 0,
+                            "operator": {
+                                "type": "number",
+                                "operation": "gt"
+                            }
+                        }
+                    ],
+                    "combinator": "and"
+                }
+            },
+            "id": "b2c3d4e5-0003",
+            "name": "Any Overdue?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2,
+            "position": [
+                680,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "fieldToSplitOut": "data",
+                "options": {}
+            },
+            "id": "b2c3d4e5-0004",
+            "name": "Split Into Individual Invoices",
+            "type": "n8n-nodes-base.splitOut",
+            "typeVersion": 1,
+            "position": [
+                900,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=Write a friendly, professional SMS (max 160 chars) to follow up on this overdue invoice.\n\nClient name: {{ $json.client_name }}\nInvoice number: {{ $json.invoice_number }}\nAmount: ${{ $json.total }}\nDays overdue: {{ $json.days_overdue }}\nReminders already sent: {{ $json.reminder_count }}\n\nRules:\n- If reminder_count is 0: friendly and warm tone\n- If reminder_count is 1: slightly more direct, mention it's been 2 weeks\n- If reminder_count >= 2: professional and firm, suggest calling to discuss\n\nAfter generating the SMS text, use the send_sms tool to send it, then use the log_reminder tool to record it.\n\nSign off with the business name.",
+                "options": {
+                    "systemMessage": "You are Sparky, the AI admin assistant for a Rockingham trades business. Your job right now is to recover overdue invoice payments through friendly, professional SMS messages. You are firm but always polite. You never threaten — you always offer to help resolve the issue. Keep SMS messages under 160 characters where possible."
+                }
+            },
+            "id": "b2c3d4e5-0005",
+            "name": "Sparky — Recovery Agent",
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 1.7,
+            "position": [
+                1120,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "modelName": "models/gemini-1.5-pro",
+                "options": {
+                    "temperature": 0.3
+                }
+            },
+            "id": "b2c3d4e5-0006",
+            "name": "Gemini 1.5 Pro",
+            "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+            "typeVersion": 1,
+            "position": [
+                980,
+                400
+            ],
+            "credentials": {
+                "googleGeminiApi": {
+                    "id": "GEMINI_CREDENTIAL_ID",
+                    "name": "Google Gemini"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "send_sms",
+                "description": "Send an SMS to the client. Input: JSON with 'to' (phone number in +614XXXXXXXX format) and 'body' (the SMS message text, max 160 chars).",
+                "method": "POST",
+                "url": "https://api.twilio.com/2010-04-01/Accounts/{{ $env.TWILIO_ACCOUNT_SID }}/Messages.json",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "twilioApi",
+                "sendBody": true,
+                "contentType": "form-urlencoded",
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "To",
+                            "value": "={{ $fromAI('to') }}"
+                        },
+                        {
+                            "name": "From",
+                            "value": "={{ $env.TWILIO_PHONE_NUMBER }}"
+                        },
+                        {
+                            "name": "Body",
+                            "value": "={{ $fromAI('body') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "b2c3d4e5-0007",
+            "name": "send_sms",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                1120,
+                400
+            ],
+            "credentials": {
+                "twilioApi": {
+                    "id": "TWILIO_CREDENTIAL_ID",
+                    "name": "Twilio"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "log_reminder",
+                "description": "Log that a reminder was sent for this invoice. Input: JSON with 'invoice_id' (the invoice ID number). Always call this after sending an SMS.",
+                "method": "POST",
+                "url": "http://localhost:3001/webhook/invoices/log-reminder",
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "invoice_id",
+                            "value": "={{ $fromAI('invoice_id') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "b2c3d4e5-0008",
+            "name": "log_reminder",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                1260,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=Generate a weekly revenue summary for the business owner based on these overdue invoices: {{ JSON.stringify($json) }}\n\nInclude: total count, total value outstanding, how many reminders were sent today, and a motivational note. Keep it under 300 chars for WhatsApp. Use emojis appropriately.",
+                "options": {
+                    "systemMessage": "You are Sparky. Generate a concise, positive weekly revenue report for the business owner."
+                }
+            },
+            "id": "b2c3d4e5-0009",
+            "name": "Sparky — Weekly Summary",
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 1.7,
+            "position": [
+                900,
+                420
+            ]
+        }
+    ],
+    "connections": {
+        "Every Monday 9AM": {
+            "main": [
+                [
+                    {
+                        "node": "Get Overdue Invoices",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Overdue Invoices": {
+            "main": [
+                [
+                    {
+                        "node": "Any Overdue?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Any Overdue?": {
+            "main": [
+                [
+                    {
+                        "node": "Split Into Individual Invoices",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "Split Into Individual Invoices": {
+            "main": [
+                [
+                    {
+                        "node": "Sparky — Recovery Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Sparky — Weekly Summary",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gemini 1.5 Pro": {
+            "ai_languageModel": [
+                [
+                    {
+                        "node": "Sparky — Recovery Agent",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Sparky — Weekly Summary",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "send_sms": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Recovery Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "log_reminder": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Recovery Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "sparky"
+        },
+        {
+            "name": "invoices"
+        }
+    ]
+}

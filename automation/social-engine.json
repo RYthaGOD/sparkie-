@@ -1,0 +1,199 @@
+{
+    "name": "Sparky — Social Media Marketing Agent",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "new-job-photo",
+                "responseMode": "onReceived",
+                "options": {}
+            },
+            "id": "d4e5f6a7-0001",
+            "name": "Webhook — New Job Photo",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2,
+            "position": [
+                240,
+                300
+            ],
+            "webhookId": "sparky-social-photo-upload"
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=A tradie just uploaded a photo from a completed job. Create a great Instagram/Facebook post for the business.\n\nJob details provided:\n- Job type: {{ $json.job_type || 'electrical work' }}\n- Suburb: {{ $json.suburb || 'Perth suburbs' }}\n- Notes from tradie: {{ $json.notes || 'great job, client very happy' }}\n- Image URL: {{ $json.image_url }}\n\nYour task:\n1. Write 3 different caption options (label them Option 1, 2, 3). Each should be punchy, local, and end with a CTA and relevant hashtags.\n2. Use the create_post tool to schedule the best caption option (Option 1) to post at the next available optimal time (6:30 PM AWST today if before 5pm, otherwise 6:30 PM tomorrow).\n3. Use the log_social_post tool to record the post.\n\nCaption rules:\n- Max 2200 chars but aim for 150-200 for best engagement\n- Always mention the Perth suburb\n- Use 5-8 local Perth hashtags\n- End with a CTA like 'DM for a free quote' or 'Call us today'\n- Emojis: yes, keep it real not cringe",
+                "options": {
+                    "systemMessage": "You are Sparky, AI marketing assistant for a Rockingham trades/electrical business. You write engaging, authentic social media content that feels like it's from a real local tradie — not a corporate brand. You know Perth culture, use local references, and always drive leads. You are excellent at writing captions that convert viewers into customers.\n\nPERTH HASHTAG ARSENAL:\nPrimary: #RockinghamSparky #PerthTrades #WASparkies #RockinghamElectrician #PerthElectrician\nLocal area: #BaldivisTrades #KwinanaLocal #MandurahTrades #SecretHarbour #Waikiki\nEngagement: #PerthLocal #WABusiness #SupportLocal #PerthSmallBusiness\nJob type tags: #LEDUpgrade #EnergyEfficient #EVCharger #SwitchboardUpgrade #AussieTrades\n\nALWAYS match hashtags to the specific job and suburb."
+                }
+            },
+            "id": "d4e5f6a7-0002",
+            "name": "Sparky — Social Media Agent",
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 1.7,
+            "position": [
+                500,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "modelName": "models/gemini-1.5-pro",
+                "options": {
+                    "temperature": 0.8
+                }
+            },
+            "id": "d4e5f6a7-0003",
+            "name": "Gemini 1.5 Pro",
+            "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+            "typeVersion": 1,
+            "position": [
+                380,
+                480
+            ],
+            "credentials": {
+                "googleGeminiApi": {
+                    "id": "GEMINI_CREDENTIAL_ID",
+                    "name": "Google Gemini"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "name": "create_post",
+                "description": "Schedule a post to Instagram and Facebook. Input: JSON with 'caption' (the post text with hashtags), 'image_url' (URL of the image to post), 'scheduled_time' (ISO 8601 datetime string for when to post, in AWST).",
+                "method": "POST",
+                "url": "https://graph.facebook.com/v18.0/{{ $env.INSTAGRAM_BUSINESS_ID }}/media",
+                "sendQuery": true,
+                "queryParameters": {
+                    "values": [
+                        {
+                            "name": "access_token",
+                            "value": "={{ $env.META_ACCESS_TOKEN }}"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "image_url",
+                            "value": "={{ $fromAI('image_url') }}"
+                        },
+                        {
+                            "name": "caption",
+                            "value": "={{ $fromAI('caption') }}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "d4e5f6a7-0004",
+            "name": "create_post",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                620,
+                480
+            ]
+        },
+        {
+            "parameters": {
+                "name": "log_social_post",
+                "description": "Log this social media post to the database. Call after calling create_post. Input: JSON with 'caption' (the post text), 'platform' (instagram/facebook/both), 'suburb' (job suburb), 'job_type' (type of job).",
+                "method": "POST",
+                "url": "http://localhost:3001/api/leads",
+                "sendBody": true,
+                "bodyParameters": {
+                    "values": [
+                        {
+                            "name": "source",
+                            "value": "social_post"
+                        },
+                        {
+                            "name": "message",
+                            "value": "={{ $fromAI('caption').substring(0, 200) }}"
+                        },
+                        {
+                            "name": "suburb",
+                            "value": "={{ $fromAI('suburb') }}"
+                        },
+                        {
+                            "name": "intent",
+                            "value": "marketing"
+                        },
+                        {
+                            "name": "priority",
+                            "value": "low"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "d4e5f6a7-0005",
+            "name": "log_social_post",
+            "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+            "typeVersion": 1.1,
+            "position": [
+                740,
+                480
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook — New Job Photo": {
+            "main": [
+                [
+                    {
+                        "node": "Sparky — Social Media Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Gemini 1.5 Pro": {
+            "ai_languageModel": [
+                [
+                    {
+                        "node": "Sparky — Social Media Agent",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "create_post": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Social Media Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "log_social_post": {
+            "ai_tool": [
+                [
+                    {
+                        "node": "Sparky — Social Media Agent",
+                        "type": "ai_tool",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "settings": {
+        "executionOrder": "v1"
+    },
+    "tags": [
+        {
+            "name": "sparky"
+        },
+        {
+            "name": "social-media"
+        }
+    ]
+}
